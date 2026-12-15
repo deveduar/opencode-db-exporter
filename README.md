@@ -244,8 +244,11 @@ it, including for bundle products. Export summaries remain available after compl
 ### Output layout
 
 Every run is a single folder; a bundle shares the run across products rather than
-creating a subdirectory per product. Session files are grouped by project, and all
-session files carry their product suffix (also in single-product runs):
+creating a subdirectory per product. `metadata.json` (or per-product `metadata.<product>.json`)
+records run provenance and a best-effort `usage_summary` (input/output/reasoning/cache tokens and
+cost totals derived from session token fields; `tokens_backfilled` counts rows backfilled from
+step-finish data). Session files are grouped by project, and all session files carry their
+product suffix (also in single-product runs):
 
 ```text
 <stamp>[_<run-label>][@N]/

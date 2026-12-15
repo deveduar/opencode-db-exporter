@@ -193,6 +193,19 @@ def memory_export(con, sessions, roots, children_of, out_dir, args, db_path, hid
     corpus_bytes = (out_dir / "memory.jsonl").stat().st_size
 
     lb = last_backup_info()
+    usage_totals = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "total_cost": 0.0}
+    sessions_with_usage = 0
+    for s in sessions.values():
+        has = any((s.get(k) or 0) for k in ("tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write", "cost"))
+        if has:
+            sessions_with_usage += 1
+        usage_totals["input_tokens"] += int(s.get("tokens_input") or 0)
+        usage_totals["output_tokens"] += int(s.get("tokens_output") or 0)
+        usage_totals["reasoning_tokens"] += int(s.get("tokens_reasoning") or 0)
+        usage_totals["cache_read_tokens"] += int(s.get("tokens_cache_read") or 0)
+        usage_totals["cache_write_tokens"] += int(s.get("tokens_cache_write") or 0)
+        usage_totals["total_cost"] += float(s.get("cost") or 0.0)
+    usage_totals["total_tokens"] = usage_totals["input_tokens"] + usage_totals["output_tokens"]
     meta = {
         "tool": "opencode-db/exportlib",
         "version": TOOL_VERSION,
@@ -213,6 +226,12 @@ def memory_export(con, sessions, roots, children_of, out_dir, args, db_path, hid
         "preset": args.preset,
         "subagents_hidden": hidden,
         "tokens_backfilled": total_backfilled,
+        "usage_summary": {
+            "source": "opencode-session-tokens",
+            "sessions_with_usage": sessions_with_usage,
+            "sessions_without_usage": max(0, len(sessions) - sessions_with_usage),
+            "totals": usage_totals,
+        },
         "compactions": total_comp,
         "digests": total_digest,
         "session_records": records,
