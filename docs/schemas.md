@@ -903,7 +903,7 @@ no aggregation. This is the contract the menu picker depends on.
 ## 10. Session listing — `--list-sessions --json`
 
 `opencode-db-export.py --list-sessions --json` is the read-only session feed for
-launchers (for example `ai-chat-exporter`). It reuses the export selection flags
+launchers (for example `ai-export-launcher`). It reuses the export selection flags
 (`--filter`, `--sessions`, `--last`, `--since`), accepts
 `--order created-asc|created-desc|updated-asc|updated-desc` (default `updated-desc`),
 never resolves a profile, and creates no output.
