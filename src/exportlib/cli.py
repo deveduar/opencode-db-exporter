@@ -726,7 +726,168 @@ def _normalize_session_ids(args) -> None:
         die("--sessions received no ids")
 
 
+def _launcher_option_args(items: list[str], env: dict[str, str]) -> list[str]:
+    flags = {flag.name: flag for flag in FLAGS}
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        key, separator, value = item.partition("=")
+        key = key.strip().lower().replace("-", "_")
+        value = value.strip()
+        if not separator or not key or key in seen:
+            raise ValueError(f"invalid or duplicate launcher option {item!r}")
+        seen.add(key)
+        if key == "presets":
+            env["OCED_PRESETS"] = value
+            continue
+        if key == "backup_dir":
+            env["OCED_BACKUP_DIR"] = value
+            continue
+        flag = flags.get(key)
+        if flag is None or key == "out":
+            raise ValueError(f"unsupported launcher option {key!r}")
+        if flag.flag_type == "bool":
+            if value.lower() not in {"true", "false"}:
+                raise ValueError(f"launcher option {key!r} must be true or false")
+            if value.lower() == "true":
+                result.append(f"--{flag.cli_name}")
+            continue
+        if not value:
+            raise ValueError(f"launcher option {key!r} must not be empty")
+        result.append(f"--{flag.cli_name}={value}")
+    return result
+
+
+def run_launcher_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="opencode-db-export.py launcher")
+    parser.add_argument("command", choices=("manifest", "check", "export", "sessions", "source-probe"))
+    parser.add_argument("--source")
+    parser.add_argument("--action")
+    parser.add_argument("--output-dir")
+    parser.add_argument("--run-label")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--option", action="append", default=[])
+    parser.add_argument("--json", action="store_true", required=True)
+    args = parser.parse_args(argv)
+
+    if args.command == "manifest":
+        print((Path(__file__).resolve().parents[2] / "launcher-exporter.json").read_text(encoding="utf-8"))
+        return 0
+
+    child_env = os.environ.copy()
+    if args.source:
+        child_env["OPENCODE_DB"] = args.source
+    native_args = _launcher_option_args(args.option, child_env)
+    entrypoint = Path(__file__).resolve().parents[2] / "opencode-db-export.py"
+    repo_root = entrypoint.parent
+
+    if args.command in {"check", "sessions", "source-probe"}:
+        native_args.extend(["--check", "--json"] if args.command == "check"
+                           else ["--list-sessions", "--json"])
+        result = subprocess.run(
+            [sys.executable, str(entrypoint), *native_args],
+            cwd=repo_root,
+            env=child_env,
+            capture_output=True,
+            text=True,
+        )
+        try:
+            payload = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            payload = None
+        if not isinstance(payload, dict):
+            message = (result.stderr or result.stdout or "OpenCode exporter returned invalid JSON").strip()
+            _json_result({"status": "error", "error": message})
+            return 1
+        if result.returncode == 3 or payload.get("status") == "no_data":
+            payload["status"] = "no_data"
+            _json_result(payload)
+            return 2
+        if result.returncode != 0 or payload.get("status") == "error":
+            payload["status"] = "error"
+            payload["error"] = payload.get("error") or result.stderr.strip() or "OpenCode check failed"
+            _json_result(payload)
+            return 1
+        payload["status"] = "ready"
+        _json_result(payload)
+        return 0
+
+    action = args.action or "transcript"
+    if not args.output_dir:
+        _json_result({"status": "error", "error": "export requires --output-dir"})
+        return 1
+    output_root = Path(args.output_dir)
+    child_env["OCED_OUT"] = str(output_root)
+    before = {path.resolve() for path in output_root.iterdir() if path.is_dir()} if output_root.is_dir() else set()
+    native_args = [action, *native_args, "--out", str(output_root), "--run-label", args.run_label or action]
+    if args.dry_run:
+        native_args.extend(["--dry-run", "--json"])
+    result = subprocess.run(
+        [sys.executable, str(entrypoint), *native_args],
+        cwd=repo_root,
+        env=child_env,
+        capture_output=True,
+        text=True,
+    )
+    if args.dry_run:
+        try:
+            payload = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            payload = None
+        if isinstance(payload, dict):
+            if result.returncode == 3 or payload.get("status") == "no_data":
+                payload["status"] = "no_data"
+                _json_result(payload)
+                return 2
+            if result.returncode == 0 and payload.get("status") == "ready":
+                payload["status"] = "ok"
+                payload["dry_run"] = True
+                _json_result(payload)
+                return 0
+    if result.returncode == 3:
+        _json_result({"status": "no_data", "no_data_reason": (result.stderr or "No sessions matched").strip(), "sessions_found": 0})
+        return 2
+    if result.returncode != 0:
+        _json_result({"status": "error", "error": (result.stderr or result.stdout or "OpenCode export failed").strip()})
+        return 1
+    created = [
+        path for path in output_root.iterdir()
+        if path.is_dir() and path.resolve() not in before
+    ] if output_root.is_dir() else []
+    if not created:
+        _json_result({"status": "no_data", "no_data_reason": "no OpenCode run was created", "sessions_found": 0})
+        return 2
+    run_dir = max(created, key=lambda path: path.stat().st_mtime_ns)
+    artifacts = sorted(
+        path.relative_to(run_dir).as_posix()
+        for path in run_dir.rglob("*") if path.is_file()
+    )
+    metadata_paths = [run_dir / "metadata.json", *sorted(run_dir.glob("metadata.*.json"))]
+    records = []
+    for metadata_path in metadata_paths:
+        if not metadata_path.is_file():
+            continue
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        candidate_records = metadata.get("session_records", [])
+        if isinstance(candidate_records, list):
+            records = candidate_records
+            if records:
+                break
+    _json_result({
+        "status": "ok",
+        "run_dir": str(run_dir),
+        "sessions_found": len(records) if isinstance(records, list) else None,
+        "artifacts": artifacts,
+    })
+    return 0
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["launcher"]:
+        raise SystemExit(run_launcher_command(sys.argv[2:]))
     try:
         _main()
     except DatabasePathError as exc:

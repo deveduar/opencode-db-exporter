@@ -31,6 +31,26 @@ OpenCode's CLI binds sessions to Git states and working directories, so switchin
 - Optional Bash suite on Linux/WSL: `bash`, the `sqlite3` executable, Python **>= 3.10**,
   `jq`, and `gzip`. `fzf` is needed only for the menu.
 
+## Launcher protocol
+
+`launcher-exporter.json` declares the additive `ai-export-launcher` v1
+interface for a coordinating launcher. It invokes the native Python exporter in
+an isolated subprocess; the normal Python and Bash interfaces remain unchanged.
+
+```bash
+python3 opencode-db-export.py launcher manifest --json
+python3 opencode-db-export.py launcher check --json
+python3 opencode-db-export.py launcher sessions --json
+python3 opencode-db-export.py launcher source-probe --json
+python3 opencode-db-export.py launcher export --action transcript --output-dir ./exports --run-label transcript --json
+```
+
+`manifest` prints the exact `launcher-exporter.json` object for remote launchers. `--source` maps to `OPENCODE_DB`; repeat `--option key=value` for supported
+native options. Read-only operations return `ready`, `no_data`, or `error`;
+export returns `ok`, `no_data`, or `error`. With `--json`, stdout is exactly one
+JSON envelope and diagnostics use stderr. Exit code `0` is success, `2` is
+`no_data`, and `1` is an error.
+
 ## Which interface does what?
 
 Use the Python entry point (`opencode-db-export.py`) to export without installing; it is the primary interface and needs only the standard library. The optional Bash suite (`opencode-db`) adds database status/version, backups, export-run management, shrink copies, and the fzf menu; its `export` command delegates to the same Python engine.

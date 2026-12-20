@@ -1,0 +1,35 @@
+{
+  "protocol": "ai-export-launcher",
+  "protocol_version": 1,
+  "id": "opencode",
+  "entrypoint": "opencode-db-export.py",
+  "default_action": "transcript",
+  "actions": {
+    "complete": {"streams": ["corpus", "memory"], "files": ["corpus.jsonl", "memory.jsonl"]},
+    "conversation": {"streams": [], "files": []},
+    "corpus": {"streams": ["corpus"], "files": ["corpus.jsonl"]},
+    "digest": {"streams": [], "files": []},
+    "faithful": {"streams": [], "files": []},
+    "full": {"streams": ["corpus", "memory"], "files": ["corpus.jsonl", "memory.jsonl"]},
+    "memory": {"streams": ["memory"], "files": ["memory.jsonl"]},
+    "notes": {"streams": [], "files": []},
+    "prompts": {"streams": [], "files": []},
+    "review": {"streams": [], "files": []},
+    "source": {"streams": [], "files": []},
+    "study": {"streams": ["corpus", "memory"], "files": ["corpus.jsonl", "memory.jsonl"]},
+    "tool-output": {"streams": [], "files": []},
+    "transcript": {"streams": [], "files": []}
+  },
+  "recipes": {
+    "broad": "complete",
+    "conversation": "conversation",
+    "corpus": "corpus",
+    "markdown": "transcript",
+    "memory": "memory",
+    "prompts": "prompts",
+    "study": "study",
+    "tools": "tool-output"
+  },
+  "source_env": ["OPENCODE_DB"],
+  "supports_dry_run": true
+}
