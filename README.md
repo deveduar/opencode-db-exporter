@@ -50,6 +50,8 @@ native options. Read-only operations return `ready`, `no_data`, or `error`;
 export returns `ok`, `no_data`, or `error`. With `--json`, stdout is exactly one
 JSON envelope and diagnostics use stderr. Exit code `0` is success, `2` is
 `no_data`, and `1` is an error.
+An absent automatically discovered database returns `no_data`; an explicitly
+configured `OPENCODE_DB` that is missing or unreadable remains an error.
 
 ## Which interface does what?
 

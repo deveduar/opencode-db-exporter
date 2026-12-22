@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from exportlib.chunking import chunk_markdown_file
 from exportlib.corpus import corpus_document
+from exportlib.cli import _check_database
 from exportlib.config import (
     DatabasePathError,
     _REPO_ROOT,
@@ -36,6 +37,43 @@ from exportlib.writers import (
     subagent_family_folder,
 )
 from shrinklib.config import default_shrink_presets
+
+
+class LauncherPreflightTests(unittest.TestCase):
+    def test_missing_automatic_database_is_no_data_but_explicit_path_is_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            missing = Path(temp) / "missing.db"
+            stdout = io.StringIO()
+            with (
+                patch.dict(os.environ, {"OPENCODE_DB": ""}),
+                patch(
+                    "exportlib.cli.default_db_with_origin",
+                    return_value=(str(missing), "default"),
+                ),
+                patch("sys.stdout", stdout),
+            ):
+                result = _check_database(json_output=True)
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(result, 3)
+            self.assertEqual(payload["status"], "no_data")
+            self.assertEqual(
+                payload["no_data_reason"],
+                "automatic_source_not_found",
+            )
+
+            stdout = io.StringIO()
+            with (
+                patch.dict(os.environ, {"OPENCODE_DB": str(missing)}),
+                patch(
+                    "exportlib.cli.default_db_with_origin",
+                    return_value=(str(missing), "environment"),
+                ),
+                patch("sys.stdout", stdout),
+            ):
+                result = _check_database(json_output=True)
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(result, 1)
+            self.assertEqual(payload["status"], "error")
 
 
 class ExportPathTests(unittest.TestCase):

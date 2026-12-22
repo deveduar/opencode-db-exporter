@@ -397,13 +397,32 @@ def _json_result(result: dict) -> None:
 def _check_database(json_output: bool) -> int:
     """Read-only preflight for automation and integrations."""
     db_path = None
+    origin = "default"
     try:
-        db_path = Path(default_db())
+        resolved_db, origin = default_db_with_origin()
+        db_path = Path(resolved_db)
         if not db_path.is_file():
             raise FileNotFoundError(f"Database not found: {db_path}")
         with sqlite3.connect(readonly_db_uri(db_path), uri=True) as con:
             count = con.execute("SELECT count(*) FROM session").fetchone()[0]
     except (DatabasePathError, OSError, sqlite3.Error) as exc:
+        if not os.environ.get("OPENCODE_DB") and (
+            isinstance(exc, DatabasePathError)
+            or (isinstance(exc, FileNotFoundError) and origin != "environment")
+        ):
+            if json_output:
+                _json_result({
+                    "schema_version": 1,
+                    "status": "no_data",
+                    "database": str(db_path) if db_path else None,
+                    "session_count": 0,
+                    "no_data_reason": "automatic_source_not_found",
+                    "error": None,
+                    "writes": False,
+                })
+            else:
+                print("No automatically discovered OpenCode database was found.")
+            return 3
         if json_output:
             _json_result({
                 "schema_version": 1,
